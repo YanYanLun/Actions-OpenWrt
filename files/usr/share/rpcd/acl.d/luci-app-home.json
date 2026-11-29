@@ -39,6 +39,9 @@
 				"/tmp/dhcp.leases": [
 					"read"
 				],
+				"/tmp/wan_isp": [
+					"read"
+				],
 				"/etc/openwrt_release": [
 					"read"
 				],

@@ -136,6 +136,28 @@ function portIcon(up) {
 		'<path d="M8 9h8"/></svg>';
 }
 
+/* 运营商：/tmp/wan_isp 由 hotplug 写入，格式 key|名称|AS */
+var ISP_META = {
+	ct:    { label: '电', name: '中国电信',   color: '#005bac' },
+	cu:    { label: '联', name: '中国联通',   color: '#e60012' },
+	cm:    { label: '移', name: '中国移动',   color: '#0079c1' },
+	cbn:   { label: '广', name: '中国广电',   color: '#f2622c' },
+	edu:   { label: '教', name: '中国教育网', color: '#1d8a4e' },
+	other: { label: '网', name: '其他网络',   color: '#7a8391' }
+};
+
+function ispMeta(key) {
+	return ISP_META[key] || ISP_META.other;
+}
+
+function parseIsp(txt) {
+	var s = (txt || '').trim().split('|');
+
+	if (!s[0]) return null;
+
+	return { key: s[0].trim().toLowerCase(), name: (s[1] || '').trim(), as: (s[2] || '').trim() };
+}
+
 function pickPorts(devs, wanDev, lanDev, wanN, lanN) {
 	var ports = [];
 
@@ -802,7 +824,7 @@ return view.extend({
 		    cpuAvg = null, cpu3 = [],
 		    netMax = 0, netName = '', cores = 0, clients = [],
 		    mtdTotal = 0, mtdParts = [], flashStat = { used: 0, free: 0, total: 0 },
-		    netInfo = { lan: '—', wan: '—', gw: '—', dns: '—' }, portList = [], switchPorts = { wan: 1, lan: 1 },
+		    netInfo = { lan: '—', wan: '—', gw: '—', dns: '—', isp: null }, portList = [], switchPorts = { wan: 1, lan: 1 },
 		    radios = [], wifiMac = {}, last = { netDev: '' },
 		    started = 0, prevFrame = 0, lastText = 0, lastDraw = 0, lastGrid = 0,
 		    pollId = 0, stopped = false, donutKey = '';
@@ -826,6 +848,9 @@ return view.extend({
 			'.net-rows .row{ display:flex; justify-content:space-between; gap:10px; }',
 			'.net-rows span{ opacity:.58; }',
 			'.net-rows b{ font-weight:600; font-variant-numeric:tabular-nums; text-align:right; font-family:ui-monospace,Consolas,monospace; }',
+			'.net-rows .isp{ justify-content:flex-end; align-items:center; gap:6px; font-family:inherit; font-variant-numeric:normal; min-width:0; }',
+			'.isp-ico{ flex:none; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:5px; color:#fff; font-size:11px; font-weight:700; line-height:1; }',
+			'.isp-name{ font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
 			'.port-box{ display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }',
 			'.port-tile{ flex:1; min-width:62px; border:1px solid rgba(0,0,0,.08); border-radius:8px; padding:8px 6px; text-align:center; }',
 			'.port-tile .p-icon{ line-height:0; margin-bottom:6px; }',
@@ -1150,9 +1175,16 @@ return view.extend({
 
 		var renderNet = function() {
 			refs.netInfo.textContent = '';
-			[ [ 'LAN', netInfo.lan ], [ 'WAN', netInfo.wan ], [ '网关', netInfo.gw ], [ 'DNS', netInfo.dns ] ].forEach(function(x) {
+			var isp = netInfo.isp, im = ispMeta(isp && isp.key),
+			    ico = E('span', { class: 'isp-ico', style: 'background:' + (isp ? im.color : '#c0c6cf') }),
+			    ispVal = E('b', { class: 'isp' }, isp
+				? [ ico, E('span', { class: 'isp-name' }, isp.name || im.name) ]
+				: '—');
+			if (isp) ico.textContent = im.label;
+			[ [ 'LAN', netInfo.lan ], [ 'WAN', netInfo.wan ], [ '运营商', ispVal ], [ '网关', netInfo.gw ], [ 'DNS', netInfo.dns ] ].forEach(function(x) {
 				refs.netInfo.appendChild(E('div', { class: 'row' }, [
-					E('span', {}, x[0]), E('b', {}, x[1])
+					E('span', {}, x[0]),
+					x[1] && x[1].nodeType ? x[1] : E('b', {}, x[1])
 				]));
 			});
 
@@ -1200,7 +1232,8 @@ return view.extend({
 				slow ? safe(callSystemInfo()) : Promise.resolve(null),
 				slow ? safe(callNetDump()) : Promise.resolve(null),
 				slow ? safe(callNetDevs()) : Promise.resolve(null),
-				slow ? safe(fs.read('/etc/config/network')) : Promise.resolve(null)
+				slow ? safe(fs.read('/etc/config/network')) : Promise.resolve(null),
+				slow ? safe(fs.read('/tmp/wan_isp')) : Promise.resolve(null)
 			]).then(function(r) {
 				var cpu = parseCpu(r[0]),
 				    pct = cpuPercent(prevCpu, cpu);
@@ -1294,6 +1327,8 @@ return view.extend({
 					netInfo.dns = ifcDns(wanIf).concat(ifcDns(lanIf))
 						.filter(function(v, i, a) { return a.indexOf(v) === i; })
 						.join(' / ') || '—';
+
+					netInfo.isp = parseIsp(r[18]);
 
 					var sw = parseSwitchPorts(r[17]);
 					switchPorts.wan = sw.wan || 1;

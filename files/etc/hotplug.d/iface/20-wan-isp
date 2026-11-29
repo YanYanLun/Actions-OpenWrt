@@ -1,0 +1,102 @@
+#!/bin/sh
+# /etc/hotplug.d/iface/20-wan-isp
+#
+# 首页「运营商」缓存：WAN 上线时查一次出口 ISP，写入 /tmp/wan_isp，供 LuCI 首页读取。
+# 缓存格式：key|名称|AS
+#   key: ct 电信 / cu 联通 / cm 移动 / cbn 广电 / edu 教育网 / other 其他
+#
+# 说明：
+#  - 查询放在后台子进程里跑，不阻塞网口 up 流程；
+#  - 只用 http（ip-api 免费版不支持 https），失败时按 AS / 名称 / 上游 DNS 兜底；
+#  - WAN 每次重建都会重查，不设长驻定时器。
+
+CACHE=/tmp/wan_isp
+
+[ "$INTERFACE" = "wan" ] || exit 0
+
+case "$ACTION" in
+ifdown)
+	rm -f "$CACHE"
+	exit 0
+	;;
+ifup) ;;
+*) exit 0 ;;
+esac
+
+keyof() {
+	case "$1" in
+	*4134*|*4809*|*23724*|*4812*|*4847*|*4811*) echo ct ;;
+	*4837*|*9929*|*17816*|*4808*|*17621*) echo cu ;;
+	*9808*|*58453*|*132525*|*56040*) echo cm ;;
+	*45080*|*17429*|*58807*) echo cbn ;;
+	*4538*) echo edu ;;
+	*) echo other ;;
+	esac
+}
+
+keyname() {
+	case "$1" in
+	电信) echo ct ;;
+	联通|网通) echo cu ;;
+	移动) echo cm ;;
+	广电) echo cbn ;;
+	教育|CERNET) echo edu ;;
+	*) echo other ;;
+	esac
+}
+
+refresh() {
+	ip="$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)"
+	[ -n "$ip" ] || { rm -f "$CACHE"; return 0; }
+
+	resp=""
+	n=0
+	while [ $n -lt 3 ]; do
+		resp="$(curl -fsS --max-time 5 "http://ip-api.com/json/$ip?lang=zh-CN&fields=status,isp,as" 2>/dev/null)"
+		printf '%s' "$resp" | grep -q '"status":"success"' && break
+		resp=""
+		n=$((n + 1))
+		sleep 2
+	done
+
+	# WAN 是内网/保留地址（双 NAT）时指定 IP 查不到，改为查本机公网出口
+	if [ -z "$resp" ]; then
+		resp="$(curl -fsS --max-time 5 "http://ip-api.com/json/?lang=zh-CN&fields=status,isp,as" 2>/dev/null)"
+		printf '%s' "$resp" | grep -q '"status":"success"' || resp=""
+	fi
+
+	isp="$(printf '%s' "$resp" | jsonfilter -e '@.isp' 2>/dev/null)"
+	as="$(printf '%s' "$resp" | jsonfilter -e '@.as' 2>/dev/null)"
+
+	key=""
+	[ -n "$as" ] && key="$(keyof "$as")"
+	if [ -z "$key" ] || [ "$key" = "other" ]; then
+		[ -n "$isp" ] && key="$(keyname "$isp")"
+	fi
+	if [ -z "$key" ] || [ "$key" = "other" ]; then
+		dns="$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@["dns-server"][0]' 2>/dev/null)"
+		case "$dns" in
+		61.139.*|61.128.*|219.141.*|219.150.*|222.88.*|218.2.*) key=ct ;;
+		221.7.*|210.22.*|202.96.*|218.104.*) key=cu ;;
+		211.136.*|211.140.*|221.130.*|211.141.*) key=cm ;;
+		*) key=other ;;
+		esac
+	fi
+
+	[ -n "$isp" ] || isp="未知"
+	[ -n "$key" ] || key=other
+
+	printf '%s|%s|%s\n' "$key" "$isp" "$as" > "$CACHE"
+}
+
+(
+	# 开机时 DNS 常还没就绪，最多重试 4 次（约 1 分钟）后退出，不留常驻进程
+	sleep 2
+	n=0
+	while [ $n -lt 4 ]; do
+		refresh
+		[ -s "$CACHE" ] && break
+		n=$((n + 1))
+		sleep 15
+	done
+) >/dev/null 2>&1 &
