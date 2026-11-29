@@ -35,12 +35,13 @@ keyof() {
 }
 
 keyname() {
-	case "$1" in
-	电信) echo ct ;;
-	联通|网通) echo cu ;;
-	移动) echo cm ;;
-	广电) echo cbn ;;
-	教育|CERNET) echo edu ;;
+	lc="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+	case "$lc" in
+	*电信*|*chinanet*|*telecom*) echo ct ;;
+	*联通*|*网通*|*unicom*|*china169*) echo cu ;;
+	*移动*|*cmnet*|*cmcc*|*mobile*) echo cm ;;
+	*广电*|*broadnet*|*cbn*) echo cbn ;;
+	*教育*|*cernet*|*education*) echo edu ;;
 	*) echo other ;;
 	esac
 }
@@ -83,8 +84,25 @@ refresh() {
 		esac
 	fi
 
-	[ -n "$isp" ] || isp="未知"
 	[ -n "$key" ] || key=other
+
+	# 名称统一写中文：已知运营商取固定中文名，其他保留含中文的原文，纯英文则记"其他网络"
+	case "$key" in
+	ct)  isp=中国电信 ;;
+	cu)  isp=中国联通 ;;
+	cm)  isp=中国移动 ;;
+	cbn) isp=中国广电 ;;
+	edu) isp=中国教育网 ;;
+	*)
+		if [ -z "$isp" ]; then
+			isp=其他网络
+		elif printf '%s' "$isp" | LC_ALL=C grep -q '[^ -~]'; then
+			: # 含中文等非 ASCII 字符，保留原文
+		else
+			isp=其他网络
+		fi
+		;;
+	esac
 
 	printf '%s|%s|%s\n' "$key" "$isp" "$as" > "$CACHE"
 }

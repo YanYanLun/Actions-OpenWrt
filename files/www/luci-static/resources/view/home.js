@@ -138,16 +138,60 @@ function portIcon(up) {
 
 /* 运营商：/tmp/wan_isp 由 hotplug 写入，格式 key|名称|AS */
 var ISP_META = {
-	ct:    { label: '电', name: '中国电信',   color: '#005bac' },
-	cu:    { label: '联', name: '中国联通',   color: '#e60012' },
-	cm:    { label: '移', name: '中国移动',   color: '#0079c1' },
-	cbn:   { label: '广', name: '中国广电',   color: '#f2622c' },
-	edu:   { label: '教', name: '中国教育网', color: '#1d8a4e' },
-	other: { label: '网', name: '其他网络',   color: '#7a8391' }
+	ct:    { name: '中国电信',   color: '#0067b3' },
+	cu:    { name: '中国联通',   color: '#e60012' },
+	cm:    { name: '中国移动',   color: '#0085d0' },
+	cbn:   { name: '中国广电',   color: '#2b4b9b' },
+	edu:   { name: '中国教育网', color: '#1d8a4e' },
+	other: { name: '其他网络',   color: '#7a8391' }
+};
+
+/* 各家 logo 的简化图形（24x24 viewBox，白色描画，底色用品牌色） */
+var ISP_MARK = {
+	ct: '<path d="M16.5 8.7a5.4 5.4 0 1 0 0 6.6" fill="none" stroke="#fff" stroke-width="2.2"/>' +
+	    '<path d="M9.2 12h7.3" stroke="#fff" stroke-width="2.2"/>',
+	cu: '<rect x="6.5" y="6.5" width="7" height="7" rx="1.1" fill="none" stroke="#fff" stroke-width="1.9"/>' +
+	    '<rect x="10.5" y="10.5" width="7" height="7" rx="1.1" fill="none" stroke="#fff" stroke-width="1.9"/>',
+	cm: '<path d="M6.8 17.2V8.6l5.2 4.4 5.2-4.4v8.6" fill="none" stroke="#fff" stroke-width="2.3"' +
+	    ' stroke-linejoin="round"/>',
+	cbn: '<circle cx="7.6" cy="12" r="1.6" fill="#fff"/>' +
+	     '<path d="M10.6 8.8a4.6 4.6 0 0 1 0 6.4" fill="none" stroke="#fff" stroke-width="1.8"/>' +
+	     '<path d="M13.8 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="#fff" stroke-width="1.8"/>',
+	edu: '<path d="M12 6.1 19 9.2l-7 3.1-7-3.1z" fill="#fff"/>' +
+	     '<path d="M8.2 11.2v3.6c0 1.5 7.6 1.5 7.6 0v-3.6" fill="none" stroke="#fff" stroke-width="1.6"/>' +
+	     '<path d="M19 9.2v4.4" stroke="#fff" stroke-width="1.4"/>',
+	other: '<circle cx="12" cy="12" r="6.1" fill="none" stroke="#fff" stroke-width="1.7"/>' +
+	       '<path d="M5.9 12h12.2" stroke="#fff" stroke-width="1.5"/>' +
+	       '<ellipse cx="12" cy="12" rx="2.7" ry="6.1" fill="none" stroke="#fff" stroke-width="1.5"/>'
 };
 
 function ispMeta(key) {
 	return ISP_META[key] || ISP_META.other;
+}
+
+/* 图标：品牌色圆角块 + 白色图形，返回 DOM 片段 */
+function ispTile(key) {
+	var k = ISP_META[key] ? key : 'other';
+
+	return '<span class="isp-ico" style="background:' + ISP_META[k].color + '">' +
+		'<svg viewBox="0 0 24 24" aria-hidden="true">' + (ISP_MARK[k] || ISP_MARK.other) + '</svg></span>';
+}
+
+/* 名称一律显示中文：已知 key 用固定中文名，其他按 ISP 原文翻译，英文兜底"其他网络" */
+function ispName(isp) {
+	if (!isp) return '';
+
+	if (isp.key !== 'other' && ISP_META[isp.key]) return ISP_META[isp.key].name;
+
+	var raw = isp.name || '';
+
+	if (/chinanet|chinanet|telecom|dianxin/i.test(raw)) return '中国电信';
+	if (/unicom|china169|netcom|liantong/i.test(raw)) return '中国联通';
+	if (/cmnet|cmcc|mobile|yidong/i.test(raw)) return '中国移动';
+	if (/broadnet|cbn|guangdian/i.test(raw)) return '中国广电';
+	if (/cernet|education/i.test(raw)) return '中国教育网';
+
+	return /[\u4e00-\u9fa5]/.test(raw) ? raw : ISP_META.other.name;
 }
 
 function parseIsp(txt) {
@@ -849,7 +893,8 @@ return view.extend({
 			'.net-rows span{ opacity:.58; }',
 			'.net-rows b{ font-weight:600; font-variant-numeric:tabular-nums; text-align:right; font-family:ui-monospace,Consolas,monospace; }',
 			'.net-rows .isp{ justify-content:flex-end; align-items:center; gap:6px; font-family:inherit; font-variant-numeric:normal; min-width:0; }',
-			'.isp-ico{ flex:none; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:5px; color:#fff; font-size:11px; font-weight:700; line-height:1; }',
+			'.isp-ico{ flex:none; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:5px; overflow:hidden; line-height:0; }',
+			'.isp-ico svg{ width:100%; height:100%; display:block; }',
 			'.isp-name{ font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
 			'.port-box{ display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }',
 			'.port-tile{ flex:1; min-width:62px; border:1px solid rgba(0,0,0,.08); border-radius:8px; padding:8px 6px; text-align:center; }',
@@ -1175,12 +1220,14 @@ return view.extend({
 
 		var renderNet = function() {
 			refs.netInfo.textContent = '';
-			var isp = netInfo.isp, im = ispMeta(isp && isp.key),
-			    ico = E('span', { class: 'isp-ico', style: 'background:' + (isp ? im.color : '#c0c6cf') }),
-			    ispVal = E('b', { class: 'isp' }, isp
-				? [ ico, E('span', { class: 'isp-name' }, isp.name || im.name) ]
-				: '—');
-			if (isp) ico.textContent = im.label;
+			var isp = netInfo.isp, ispVal = E('b', { class: 'isp' });
+
+			if (isp) {
+				ispVal.innerHTML = ispTile(isp.key);
+				ispVal.appendChild(E('span', { class: 'isp-name' }, ispName(isp)));
+			} else {
+				ispVal.textContent = '—';
+			}
 			[ [ 'LAN', netInfo.lan ], [ 'WAN', netInfo.wan ], [ '运营商', ispVal ], [ '网关', netInfo.gw ], [ 'DNS', netInfo.dns ] ].forEach(function(x) {
 				refs.netInfo.appendChild(E('div', { class: 'row' }, [
 					E('span', {}, x[0]),
