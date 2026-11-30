@@ -740,7 +740,17 @@ function drawRingLabel(ctx, cx, cy, r, a0, a1, text) {
 	ctx.font = '14px ui-sans-serif,system-ui,sans-serif';
 	ctx.textAlign = right ? 'left' : 'right';
 	ctx.textBaseline = 'middle';
-	ctx.fillText(text, x3 + (right ? 3 : -3), y2);
+
+	/* 贴边时把文字向环内收，避免被 320 的画布裁掉 */
+	var tw = ctx.measureText(text).width,
+	    tx = x3 + (right ? 3 : -3);
+
+	if (right)
+		tx = Math.min(tx, 320 - 6 - tw);
+	else
+		tx = Math.max(tx, tw + 6);
+
+	ctx.fillText(text, tx, y2);
 }
 
 function drawDonut(cv, segs) {
@@ -772,7 +782,7 @@ function drawDonut(cv, segs) {
 		ctx.fill();
 
 		if (s.name && s.v / total >= 0.015)
-			drawRingLabel(ctx, cx, cy, r, a0, a1, s.name);
+			drawRingLabel(ctx, cx, cy, r, a0, a1, s.short || s.name);
 
 		a0 = a1;
 	});
@@ -1074,8 +1084,33 @@ return view.extend({
 
 		var renderFlash = function() {
 			if (mtdTotal <= 0) return;
-			refs.flashVal.textContent = flashStat.used > 0 ? bytes(flashStat.used) : '—';
-			refs.flashSub.textContent = '共 ' + mib(mtdTotal) + (flashStat.free > 0 ? ' · 可用 ' + bytes(flashStat.free) : '');
+
+			var reserve = 0, fwPart = 0, rfsPart = 0;
+
+			(mtdParts || []).forEach(function(p) {
+				if (p.name === 'firmware')
+					fwPart = p.size;
+				else if (!p.nested)
+					reserve += p.size;
+
+				if (p.name === 'rootfs_data')
+					rfsPart = p.size;
+			});
+
+			/* 可写分区（rootfs_data）容量来自 ubus system info 的 root */
+			var overlayTotal = flashStat.total,
+			    overlayUsed = flashStat.used,
+			    fwSize = mtdTotal - reserve - overlayTotal;
+
+			/* 拿不到 root 时退回按 mtd 分区推算，避免显示成 0 */
+			if (!(fwSize > 0) && fwPart > 0)
+				fwSize = Math.max(0, fwPart - rfsPart);
+
+			var usedAll = reserve + fwSize + overlayUsed,
+			    freeAll = Math.max(0, mtdTotal - usedAll);
+
+			refs.flashVal.textContent = bytes(usedAll);
+			refs.flashSub.textContent = '共 ' + mib(mtdTotal) + ' · 可用 ' + bytes(freeAll);
 
 			var reservedColors = [ '#2f7ef7', '#f0b429', '#7c5cf0' ],
 				segs = [], ri = 0;
@@ -1084,10 +1119,11 @@ return view.extend({
 				if (!p.nested && p.name !== 'firmware')
 					segs.push({ name: p.name, v: p.size, c: reservedColors[ri++ % reservedColors.length] });
 			});
-			segs.push({ name: '固件占用', v: flashStat.used, c: '#10a374' });
-			segs.push({ name: '剩余可用', v: flashStat.free, c: 'rgba(128,128,128,.35)' });
+			segs.push({ name: '固件', v: fwSize, c: '#10a374' });
+			segs.push({ name: '系统数据', v: overlayUsed, c: '#0f9bd7' });
+			segs.push({ name: '剩余可用', short: '可用', v: freeAll, c: 'rgba(128,128,128,.35)' });
 
-			drawDonut(cvFlashDonut, segs.map(function(s) { return { v: s.v, c: s.c, name: s.name }; }));
+			drawDonut(cvFlashDonut, segs.map(function(s) { return { v: s.v, c: s.c, name: s.name, short: s.short }; }));
 
 			refs.flashLegend.textContent = '';
 			segs.forEach(function(s) {
